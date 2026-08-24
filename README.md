@@ -4,6 +4,14 @@ This project is not affiliated with InvokeAI in any way.
 
 A tool for managing and analyzing InvokeAI database entries and PNG metadata.
 
+![Selecting database and output directory](docs/screenshot-paths.png)
+
+Point it at your InvokeAI database and your outputs folder, then synchronise. The result is split into
+what would be deleted, what is missing from the database, and what is missing a thumbnail — nothing is
+written until you press one of those buttons:
+
+![Synchronisation results](docs/screenshot-sync.png)
+
 ## Features
 
 ### Database Management
