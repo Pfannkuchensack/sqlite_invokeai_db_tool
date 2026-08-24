@@ -23,6 +23,11 @@ written until you press one of those buttons:
 - **Model Path Management**: Management of model paths in the database
 - **Model Type Management**: Management of model types in the database
 
+Model paths and config types are edited straight from the list, so a moved model library can be
+repointed without touching SQL:
+
+![Model list](docs/screenshot-models.png)
+
 
 ## Installation
 

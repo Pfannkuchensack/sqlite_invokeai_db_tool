@@ -306,13 +306,13 @@ loadModelsButton.addEventListener('click', async () => {
     if (result.success) {
       modelsData = result.models;
       displayModels();
-      setStatus(`${result.models.length} Models geladen.`);
+      setStatus(window.translations[currentLanguage].modelsLoaded.replace('{count}', result.models.length));
     } else {
       setStatus(result.message, true);
     }
     
   } catch (error) {
-    setStatus(`Fehler beim Laden der Models: ${error.message}`, true);
+    setStatus(window.translations[currentLanguage].errorLoadingModels.replace('{msg}', error.message), true);
   }
 });
 
@@ -363,7 +363,7 @@ updatePathsButton.addEventListener('click', async () => {
     });
     
     if (result.success) {
-      setStatus(window.translations[currentLanguage].pathsUpdated + ` (${result.updatedCount} Pfade aktualisiert)`);
+      setStatus(window.translations[currentLanguage].pathsUpdated + ' ' + window.translations[currentLanguage].pathsUpdatedCount.replace('{count}', result.updatedCount));
       // Models neu laden um aktualisierte Pfade anzuzeigen
       loadModelsButton.click();
     } else {
@@ -371,7 +371,7 @@ updatePathsButton.addEventListener('click', async () => {
     }
     
   } catch (error) {
-    setStatus(`Fehler beim Aktualisieren der Pfade: ${error.message}`, true);
+    setStatus(window.translations[currentLanguage].errorUpdatingPaths.replace('{msg}', error.message), true);
   }
 });
 
@@ -432,7 +432,7 @@ updateTypesButton.addEventListener('click', async () => {
     }
     
   } catch (error) {
-    setStatus(`Fehler beim Aktualisieren der Model-Types: ${error.message}`, true);
+    setStatus(window.translations[currentLanguage].errorUpdatingTypes.replace('{msg}', error.message), true);
   }
 });
 
@@ -473,10 +473,10 @@ function displayModels() {
     }
     
     modelInfo.innerHTML = `
-      <strong>${model.name || 'Unbenannt'}</strong><br>
-      <span>DB-Typ: ${model.type || 'Unbekannt'}</span><br>
-      <span>Config-Typ: ${configType}</span><br>
-      <span>Pfad: ${model.path || 'Kein Pfad'}</span>
+      <strong>${model.name || window.translations[currentLanguage].unnamedModel}</strong><br>
+      <span>${window.translations[currentLanguage].modelDbTypeLabel} ${model.type || window.translations[currentLanguage].unknownValue}</span><br>
+      <span>${window.translations[currentLanguage].modelConfigTypeLabel} ${configType}</span><br>
+      <span>${window.translations[currentLanguage].modelPathLabel} ${model.path || window.translations[currentLanguage].noModelPath}</span>
     `;
     
     label.appendChild(modelInfo);
@@ -599,7 +599,7 @@ function displayModels() {
     modelInfo.className = 'model-info';
     modelInfo.innerHTML = `
       <strong>ID:</strong> ${model.id || 'N/A'}<br>
-      <strong>Pfad:</strong> ${model.path || 'N/A'}
+      <strong>${window.translations[currentLanguage].modelPathLabel}</strong> ${model.path || 'N/A'}
     `;
     
     label.appendChild(modelInfo);
