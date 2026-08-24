@@ -72,7 +72,7 @@ Bilder werden basierend auf ihren Metadaten klassifiziert:
 
 ## Lizenz
 
-MIT
+Apache-2.0. Siehe [LICENSE](LICENSE) und [NOTICE](NOTICE).
 
 ## Autor
 
