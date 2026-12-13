@@ -29,6 +29,25 @@ repointed without touching SQL:
 ![Model list](docs/screenshot-models.png)
 
 
+## InvokeAI 7
+
+The tool works with InvokeAI 7 databases (and keeps working with InvokeAI 6). Since version 7:
+
+- **Images in subfolders**: with `image_subfolder_strategy` set to `date`, `type` or `hash`, images live in
+  subfolders of the outputs folder (`images.image_subfolder`). The sync searches the folder recursively and compares
+  each entry with `<subfolder>/<image_name>`. Thumbnails go to `thumbnails/<subfolder>/`. An entry whose file exists
+  in a different subfolder is reported, but never offered for deletion.
+- **Multiuser** is the default: every image has an owner (`images.user_id`). Non-admin users only see their own
+  images, admins see all. When restoring entries you pick the owner; the first admin is preselected.
+- **Deleting entries** runs in one transaction with foreign keys on, so board assignments and other rows that refer
+  to the image are removed as InvokeAI does it.
+- **Model edits** set `updated_at` themselves; InvokeAI 7 no longer has the triggers that did.
+- The tool shows which kind of database it found, and warns when InvokeAI seems to have it open. Stop InvokeAI before
+  changing anything.
+- Only the SQLite database is supported, not a MySQL/MariaDB database configured with `db_url`.
+
+For InvokeAI 6 there is also the `v6` branch.
+
 ## Installation
 
 ### Prerequisites

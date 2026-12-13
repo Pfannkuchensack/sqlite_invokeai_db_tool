@@ -12,6 +12,25 @@ Ein Tool zur Verwaltung und Analyse von InvokeAI-Datenbankeinträgen und PNG-Met
 - **Workflow-Erkennung**: Identifizierung und Kennzeichnung von Bildern mit Workflow-Informationen
 
 
+## InvokeAI 7
+
+Das Tool arbeitet mit Datenbanken von InvokeAI 7 (und weiterhin InvokeAI 6). Seit Version 7:
+
+- **Bilder in Unterordnern**: Mit `image_subfolder_strategy` `date`, `type` oder `hash` liegen Bilder in Unterordnern
+  des Output-Verzeichnisses (`images.image_subfolder`). Der Abgleich durchsucht den Ordner rekursiv und vergleicht jeden
+  Eintrag mit `<unterordner>/<image_name>`. Thumbnails landen in `thumbnails/<unterordner>/`. Ein Eintrag, dessen Datei
+  in einem anderen Unterordner liegt, wird gemeldet, aber nie zum Löschen angeboten.
+- **Multiuser** ist Standard: Jedes Bild gehört einem Konto (`images.user_id`). Nicht-Admins sehen nur ihre eigenen
+  Bilder, Admins alle. Beim Wiederherstellen wählen Sie den Besitzer; vorausgewählt ist der erste Admin.
+- **Löschen** läuft in einer Transaktion mit eingeschalteten Foreign Keys, damit Board-Zuordnungen und andere Zeilen,
+  die auf das Bild verweisen, wie in InvokeAI mit entfernt werden.
+- **Model-Änderungen** setzen `updated_at` selbst; die Trigger dafür gibt es in InvokeAI 7 nicht mehr.
+- Das Tool zeigt an, welche Art Datenbank es gefunden hat, und warnt, wenn InvokeAI sie anscheinend gerade offen hat.
+  InvokeAI vor Änderungen beenden.
+- Unterstützt wird nur die SQLite-Datenbank, keine per `db_url` eingestellte MySQL/MariaDB-Datenbank.
+
+Für InvokeAI 6 gibt es außerdem den Branch `v6`.
+
 ## Installation
 
 ### Voraussetzungen

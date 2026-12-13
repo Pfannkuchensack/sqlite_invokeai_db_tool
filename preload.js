@@ -4,6 +4,7 @@ const translations = require('./translations.js');
 contextBridge.exposeInMainWorld('electronAPI', {
   selectDbFile: () => ipcRenderer.invoke('select-db-file'),
   selectOutputDir: () => ipcRenderer.invoke('select-output-dir'),
+  inspectDatabase: (params) => ipcRenderer.invoke('inspect-database', params),
   syncDatabase: (params) => ipcRenderer.invoke('sync-database', params),
   restoreImages: (params) => ipcRenderer.invoke('restore-images', params),
   removeEntries: (params) => ipcRenderer.invoke('remove-entries', params),

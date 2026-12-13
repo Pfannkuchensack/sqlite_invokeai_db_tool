@@ -35,6 +35,16 @@
         </div>
       </div>
       
+      <!-- Version der DB, Warnung wenn InvokeAI sie offen hat -->
+      <div id="db-info" class="db-info" hidden></div>
+
+      <!-- InvokeAI 7 (Multiuser): Besitzer wiederhergestellter Bilder -->
+      <div class="input-group" id="owner-group" hidden>
+        <label for="owner-select" data-i18n="ownerLabel">Besitzer wiederhergestellter Bilder:</label>
+        <select id="owner-select"></select>
+        <small class="hint" data-i18n="ownerHint">Nicht-Admins sehen in InvokeAI nur ihre eigenen Bilder, Admins sehen alle.</small>
+      </div>
+
       <!-- Tabellennamen sind fest auf "images" gesetzt -->
       
       <!-- Bildspaltenname ist fest auf "image_name" gesetzt -->

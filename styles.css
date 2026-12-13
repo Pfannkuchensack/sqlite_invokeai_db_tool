@@ -82,6 +82,33 @@ input[readonly] {
   flex-grow: 1;
 }
 
+.input-group select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  background-color: white;
+}
+
+.hint {
+  display: block;
+  margin-top: 5px;
+  color: #777;
+}
+
+.db-info {
+  margin-bottom: 15px;
+  padding: 10px;
+  border-radius: 4px;
+  background-color: #eef5fb;
+}
+
+.db-info.warning {
+  background-color: #fdecea;
+  color: #a93226;
+}
+
 button {
   padding: 8px 15px;
   background-color: #3498db;

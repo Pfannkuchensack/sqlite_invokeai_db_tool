@@ -5,6 +5,7 @@ const sqlite3 = require('sqlite3').verbose();
 const { imageSizeFromFile } = require('image-size/fromFile');
 const PNG = require('pngjs').PNG;
 const sharp = require('sharp');
+const idb = require('./invokeai-db');
 
 let mainWindow;
 
@@ -234,22 +235,18 @@ async function getMetadata(filePath) {
  * Prüft, ob ein Thumbnail für ein Bild existiert und erstellt eines, falls nicht
  * @param {string} imagePath - Pfad zum Originalbild
  * @param {string} outputDir - Ausgabeverzeichnis, in dem der thumbnails-Ordner erstellt wird
+ * @param {string} [subfolder] - Unterordner des Bildes (InvokeAI 7: image_subfolder); das Thumbnail kommt nach thumbnails/<subfolder>/
  * @returns {Promise<boolean>} - true, wenn ein Thumbnail erstellt wurde, false wenn es bereits existierte oder ein Fehler auftrat
  */
-async function ensureThumbnailExists(imagePath, outputDir) {
+async function ensureThumbnailExists(imagePath, outputDir, subfolder = '') {
   try {
-    // Extrahiere den Dateinamen aus dem Pfad und entferne die Erweiterung
     const fileNameWithExt = path.basename(imagePath);
-    const fileName = path.parse(fileNameWithExt).name;
-    
-    // Erstelle den Pfad zum Thumbnails-Ordner
-    const thumbnailDir = path.join(outputDir, 'thumbnails');
-    
+
+    // Pfad zum Thumbnail mit WebP-Erweiterung, im selben Unterordner wie das Bild
+    const thumbnailPath = idb.thumbnailFilePath(outputDir, subfolder, fileNameWithExt);
+
     // Erstelle den Thumbnails-Ordner, falls er nicht existiert
-    await fs.ensureDir(thumbnailDir);
-    
-    // Erstelle den Pfad zum Thumbnail mit WebP-Erweiterung
-    const thumbnailPath = path.join(thumbnailDir, `${fileName}.webp`);
+    await fs.ensureDir(path.dirname(thumbnailPath));
     
     // Prüfe, ob das Thumbnail bereits existiert
     const thumbnailExists = await fs.pathExists(thumbnailPath);
@@ -551,6 +548,25 @@ ipcMain.handle('select-output-dir', async () => {
   return filePaths[0];
 });
 
+// Liest, was die DB kann (InvokeAI 6 oder 7, Unterordner, Benutzer) und ob InvokeAI sie gerade offen hat
+ipcMain.handle('inspect-database', async (event, { dbPath }) => {
+  try {
+    if (!dbPath) return { error: 'Fehlende Parameter' };
+    const inUse = await idb.databaseInUse(dbPath);
+    const db = idb.openDb(sqlite3, dbPath);
+    try {
+      const schema = await idb.inspectSchema(db);
+      const users = schema.hasUsers ? await idb.listUsers(db) : [];
+      return { schema, users, inUse };
+    } finally {
+      await idb.dbClose(db);
+    }
+  } catch (error) {
+    console.error('Fehler beim Prüfen der Datenbank:', error);
+    return { error: error.message };
+  }
+});
+
 // Funktion zum Abgleich der Datenbank mit dem Ausgabeverzeichnis
 ipcMain.handle('sync-database', async (event, { dbPath, outputDir, imageColumn, tableNames }) => {
   try {
@@ -558,95 +574,14 @@ ipcMain.handle('sync-database', async (event, { dbPath, outputDir, imageColumn, 
       return { error: 'Fehlende Parameter' };
     }
 
-    const db = new sqlite3.Database(dbPath);
-    const results = {
-      missingImages: [],
-      restoredImages: [],
-      removedEntries: [],
-      missingEntries: [] // Neue Kategorie für Bilder, die im Verzeichnis sind, aber nicht in der DB
-    };
-
-    // Alle Bilddateien im Ausgabeverzeichnis finden (ohne Thumbnails-Ordner)
-    const outputFiles = await fs.readdir(outputDir);
-    const imageFiles = outputFiles.filter(file => 
-      // Nur Bilddateien, keine Verzeichnisse (wie thumbnails)
-      /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(file) && 
-      !fs.statSync(path.join(outputDir, file)).isDirectory()
-    );
-    
-    // Sammle alle Bilddateien aus der Datenbank für späteren Vergleich
-    const dbImageFiles = new Set();
-    
-    // Für jede Tabelle prüfen
-    for (const tableName of tableNames) {
-      // Prüfe, ob die Tabelle existiert und die angegebene Spalte hat
-      const tableCheck = await new Promise((resolve, reject) => {
-        db.get(`PRAGMA table_info(${tableName})`, (err, rows) => {
-          if (err) reject(err);
-          else resolve(rows !== null);
-        });
-      });
-      
-      if (!tableCheck) continue;
-      
-      // 1. Prüfen auf fehlende Bilder in der DB
-      const dbEntries = await new Promise((resolve, reject) => {
-        db.all(`SELECT rowid, * FROM ${tableName}`, (err, rows) => {
-          if (err) reject(err);
-          else resolve(rows || []);
-        });
-      });
-      
-      for (const entry of dbEntries) {
-        const imagePath = entry[imageColumn];
-        if (!imagePath) continue;
-        
-        const imageName = path.basename(imagePath);
-        const imageExists = imageFiles.includes(imageName);
-        
-        // Füge den Bildnamen zur Sammlung der DB-Bilder hinzu
-        dbImageFiles.add(imageName);
-        
-        if (!imageExists) {
-          results.missingImages.push({
-            table: tableName,
-            rowId: entry.rowid,
-            imagePath
-          });
-        }
-      }
-      
-      // 2. Prüfen auf Einträge ohne entsprechende Datei
-      for (const entry of dbEntries) {
-        const imagePath = entry[imageColumn];
-        if (!imagePath) continue;
-        
-        const imageName = path.basename(imagePath);
-        const fullPath = path.join(outputDir, imageName);
-        const imageExists = await fs.pathExists(fullPath);
-        
-        if (!imageExists) {
-          results.removedEntries.push({
-            table: tableName,
-            rowId: entry.rowid,
-            imagePath
-          });
-        }
-      }
+    // Bilder können seit InvokeAI 7 in Unterordnern liegen (image_subfolder);
+    // compareImages durchsucht den Ordner rekursiv und vergleicht mit <unterordner>/<name>.
+    const db = idb.openDb(sqlite3, dbPath);
+    try {
+      return await idb.compareImages(db, outputDir, { tableNames, imageColumn });
+    } finally {
+      await idb.dbClose(db);
     }
-    
-    // Identifiziere Bilder, die im Ausgabeverzeichnis existieren, aber nicht in der Datenbank
-    for (const imageFile of imageFiles) {
-      if (!dbImageFiles.has(imageFile)) {
-        results.missingEntries.push({
-          imagePath: path.join(outputDir, imageFile),
-          fileName: imageFile
-        });
-      }
-    }
-    
-    db.close();
-    return results;
   } catch (error) {
     console.error('Fehler beim Synchronisieren:', error);
     return { error: error.message };
@@ -675,116 +610,79 @@ ipcMain.handle('restore-images', async (event, { dbPath, outputDir, missingImage
 });
 
 // Funktion zum Wiederherstellen fehlender DB-Einträge für vorhandene Bilder
-ipcMain.handle('restore-db-entries', async (event, { dbPath, outputDir, imageColumn, tableNames, missingEntries }) => {
+ipcMain.handle('restore-db-entries', async (event, { dbPath, outputDir, imageColumn, tableNames, missingEntries, ownerUserId }) => {
   try {
     if (!missingEntries || missingEntries.length === 0) {
       return { success: false, message: 'Keine fehlenden DB-Einträge zum Wiederherstellen' };
     }
-    
-    const db = new sqlite3.Database(dbPath);
+
+    const db = idb.openDb(sqlite3, dbPath);
     let restoredCount = 0;
     let skippedIntermediateCount = 0;
     let skippedUnknownCount = 0;
-    
-    // Für jede Tabelle prüfen, ob sie die richtige Struktur hat
-    for (const tableName of tableNames) {
-      // Prüfe, ob die Tabelle existiert und die angegebene Spalte hat
-      const columns = await new Promise((resolve, reject) => {
-        db.all(`PRAGMA table_info(${tableName})`, (err, rows) => {
-          if (err) reject(err);
-          else resolve(rows || []);
-        });
-      });
-      
-      const hasImageColumn = columns.some(col => col.name === imageColumn);
-      if (!hasImageColumn) continue;
-      
-      // Für jedes fehlende Bild einen neuen Eintrag erstellen
-      for (const entry of missingEntries) {
-        try {
-          // Bildpfad zusammensetzen
-          const imagePath = path.join(outputDir, entry.fileName);
-          
-          // Prüfe, ob es sich um ein finales Bild handelt
-          const isFinal = await isFinalImage(imagePath);
-          
-          // Wenn es kein finales Bild ist, überspringe es
-          if (!isFinal) {
-            // Prüfe, ob es ein Intermediate-Image ist
-            const isIntermediate = await isIntermediateImage(imagePath);
-            
-            if (isIntermediate) {
-              console.log(`Überspringe Intermediate-Image: ${entry.fileName}`);
-              skippedIntermediateCount++;
-            } else {
-              console.log(`Überspringe unbekanntes Bild: ${entry.fileName}`);
-              skippedUnknownCount++;
-            }
-            continue;
-          }
-          
-          // Bildgröße ermitteln
-          const dimensions = await imageSizeFromFile(imagePath);
-          
-          // Prüfe, ob das Bild einen Workflow enthält
-          const hasWorkflowData = await hasWorkflow(imagePath);
-          
-          // Prüfe, ob das Bild Metadaten enthält
-          const metadata = await getMetadata(imagePath);
-          
-          // Prüfe, ob ein Thumbnail existiert und erstelle eines, falls nicht
-          const thumbnailCreated = await ensureThumbnailExists(imagePath, outputDir);
-          if (thumbnailCreated) {
-            console.log(`Thumbnail für ${entry.fileName} erstellt`);
-          }
-          
-          // Erstelle einen neuen Eintrag mit den erforderlichen Feldern
-          await new Promise((resolve, reject) => {
-            let query, params;
-            
-            // Bestimme die Spalten und Werte basierend auf den vorhandenen Daten
-            const columns = [imageColumn, 'image_origin', 'image_category', 'width', 'height'];
-            const values = [entry.fileName, 'internal', 'general', dimensions.width, dimensions.height];
-            const placeholders = ['?', '?', '?', '?', '?'];
-            
-            // Füge has_workflow hinzu, wenn vorhanden
-            if (hasWorkflowData) {
-              columns.push('has_workflow');
-              values.push(1); // has_workflow = 1
-              placeholders.push('?');
-            }
-            
-            // Füge metadata hinzu, wenn vorhanden
-            if (metadata) {
-              columns.push('metadata');
-              values.push(metadata);
-              placeholders.push('?');
-            }
-            
-            // Erstelle die SQL-Abfrage
-            query = `INSERT INTO ${tableName} (${columns.join(', ')}) VALUES (${placeholders.join(', ')})`;
-            params = values;
-            
-            db.run(query, params, function(err) {
-              if (err) reject(err);
-              else {
-                restoredCount++;
-                resolve();
+    let errorCount = 0;
+
+    try {
+      // InvokeAI 7 (Multiuser): Jedes Bild gehört einem Konto. Ohne Angabe
+      // bliebe es beim Spalten-Default "system", sichtbar nur für Admins.
+      if (ownerUserId) {
+        await idb.checkOwner(db, ownerUserId);
+      }
+
+      for (const tableName of tableNames) {
+        const columns = new Set((await idb.dbAll(db, `PRAGMA table_info(${tableName})`)).map(col => col.name));
+        if (!columns.has(imageColumn)) continue;
+
+        for (const entry of missingEntries) {
+          try {
+            const subfolder = entry.subfolder || '';
+            const imagePath = entry.imagePath || idb.imageFilePath(outputDir, subfolder, entry.fileName);
+
+            // Nur finale Bilder wiederherstellen
+            const isFinal = await isFinalImage(imagePath);
+            if (!isFinal) {
+              if (await isIntermediateImage(imagePath)) {
+                console.log(`Überspringe Intermediate-Image: ${entry.fileName}`);
+                skippedIntermediateCount++;
+              } else {
+                console.log(`Überspringe unbekanntes Bild: ${entry.fileName}`);
+                skippedUnknownCount++;
               }
+              continue;
+            }
+
+            const dimensions = await imageSizeFromFile(imagePath);
+            const hasWorkflowData = await hasWorkflow(imagePath);
+            const metadata = await getMetadata(imagePath);
+
+            if (await ensureThumbnailExists(imagePath, outputDir, subfolder)) {
+              console.log(`Thumbnail für ${entry.fileName} erstellt`);
+            }
+
+            await idb.insertImageEntry(db, tableName, imageColumn, columns, {
+              fileName: entry.fileName,
+              subfolder,
+              width: dimensions.width,
+              height: dimensions.height,
+              hasWorkflow: hasWorkflowData,
+              metadata,
+              ownerUserId,
             });
-          });
-        } catch (error) {
-          console.error(`Fehler beim Verarbeiten von ${entry.fileName}:`, error);
-          // Fahre mit dem nächsten Bild fort
-          continue;
+            restoredCount++;
+          } catch (error) {
+            console.error(`Fehler beim Verarbeiten von ${entry.fileName}:`, error);
+            errorCount++;
+          }
         }
       }
+    } finally {
+      await idb.dbClose(db);
     }
-    
-    db.close();
-    return { 
-      success: true, 
-      message: `${restoredCount} DB-Einträge wurden wiederhergestellt. ${skippedIntermediateCount} Intermediate-Images und ${skippedUnknownCount} unbekannte Bilder wurden übersprungen.` 
+
+    return {
+      success: true,
+      message: `${restoredCount} DB-Einträge wurden wiederhergestellt. ${skippedIntermediateCount} Intermediate-Images und ${skippedUnknownCount} unbekannte Bilder wurden übersprungen.` +
+        (errorCount ? ` ${errorCount} Fehler (siehe Konsole).` : '')
     };
   } catch (error) {
     console.error('Fehler beim Wiederherstellen der DB-Einträge:', error);
@@ -798,55 +696,22 @@ ipcMain.handle('sync-thumbnails', async (event, { outputDir }) => {
     if (!outputDir) {
       return { error: 'Ausgabeverzeichnis nicht angegeben' };
     }
-    
-    // Prüfe, ob das Thumbnails-Verzeichnis existiert
-    const thumbnailDir = path.join(outputDir, 'thumbnails');
-    const thumbnailDirExists = await fs.pathExists(thumbnailDir);
-    
-    if (!thumbnailDirExists) {
-      // Erstelle das Thumbnails-Verzeichnis, wenn es nicht existiert
-      await fs.ensureDir(thumbnailDir);
-      // Wenn das Verzeichnis nicht existiert, fehlen alle Thumbnails
-      const imageFiles = await fs.readdir(outputDir);
-      const missingThumbnails = imageFiles.filter(file => 
-        /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(file) && 
-        !fs.statSync(path.join(outputDir, file)).isDirectory()
-      );
-      
-      return {
-        missingThumbnails: missingThumbnails.map(file => ({
-          fileName: file,
-          imagePath: path.join(outputDir, file)
-        }))
-      };
-    }
-    
-    // Alle Bilddateien im Ausgabeverzeichnis finden
-    const outputFiles = await fs.readdir(outputDir);
-    const imageFiles = outputFiles.filter(file => 
-      /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(file) && 
-      !fs.statSync(path.join(outputDir, file)).isDirectory()
-    );
-    
-    // Alle Thumbnails im Thumbnails-Verzeichnis finden
-    const thumbnailFiles = await fs.readdir(thumbnailDir);
-    
-    // Fehlende Thumbnails identifizieren
+
+    // Alle Bilder, auch in Unterordnern; das Thumbnail liegt unter
+    // thumbnails/<unterordner>/<name>.webp
+    const files = await idb.scanImageFiles(outputDir);
     const missingThumbnails = [];
-    for (const imageFile of imageFiles) {
-      // Extrahiere den Dateinamen ohne Erweiterung für den WebP-Vergleich
-      const fileName = path.parse(imageFile).name;
-      const webpFileName = `${fileName}.webp`;
-      
-      // Prüfe, ob das entsprechende WebP-Thumbnail existiert
-      if (!thumbnailFiles.includes(webpFileName)) {
+    for (const file of files.values()) {
+      const thumbnailPath = idb.thumbnailFilePath(outputDir, file.subfolder, file.fileName);
+      if (!(await fs.pathExists(thumbnailPath))) {
         missingThumbnails.push({
-          fileName: imageFile,
-          imagePath: path.join(outputDir, imageFile)
+          fileName: file.fileName,
+          imagePath: file.imagePath,
+          subfolder: file.subfolder
         });
       }
     }
-    
+
     return { missingThumbnails };
   } catch (error) {
     console.error('Fehler beim Abgleich der Thumbnails:', error);
@@ -868,7 +733,7 @@ ipcMain.handle('restore-thumbnails', async (event, { outputDir, missingThumbnail
     for (const entry of missingThumbnails) {
       try {
         // Erstelle das Thumbnail
-        const thumbnailCreated = await ensureThumbnailExists(entry.imagePath, outputDir);
+        const thumbnailCreated = await ensureThumbnailExists(entry.imagePath, outputDir, entry.subfolder || '');
         if (thumbnailCreated) {
           restoredCount++;
         }
@@ -894,35 +759,20 @@ ipcMain.handle('remove-entries', async (event, { dbPath, removedEntries }) => {
     if (!removedEntries || removedEntries.length === 0) {
       return { success: false, message: 'Keine Einträge zum Löschen' };
     }
-    
-    const db = new sqlite3.Database(dbPath);
-    
-    // Gruppiere Einträge nach Tabellen
-    const entriesByTable = {};
-    for (const entry of removedEntries) {
-      if (!entriesByTable[entry.table]) {
-        entriesByTable[entry.table] = [];
-      }
-      entriesByTable[entry.table].push(entry.rowId);
+
+    // In einer Transaktion und mit Foreign Keys, damit abhängige Zeilen
+    // (board_images, image_embeddings, ...) mit verschwinden wie in InvokeAI
+    const db = idb.openDb(sqlite3, dbPath);
+    let removed;
+    try {
+      removed = await idb.removeEntries(db, removedEntries);
+    } finally {
+      await idb.dbClose(db);
     }
-    
-    // Lösche Einträge aus jeder Tabelle
-    for (const [table, rowIds] of Object.entries(entriesByTable)) {
-      await new Promise((resolve, reject) => {
-        const placeholders = rowIds.map(() => '?').join(',');
-        const query = `DELETE FROM ${table} WHERE rowid IN (${placeholders})`;
-        
-        db.run(query, rowIds, function(err) {
-          if (err) reject(err);
-          else resolve(this.changes);
-        });
-      });
-    }
-    
-    db.close();
-    return { 
-      success: true, 
-      message: `${removedEntries.length} Einträge wurden aus der Datenbank gelöscht.` 
+
+    return {
+      success: true,
+      message: `${removed} Einträge wurden aus der Datenbank gelöscht.`
     };
   } catch (error) {
     console.error('Fehler beim Löschen der Einträge:', error);
@@ -933,7 +783,7 @@ ipcMain.handle('remove-entries', async (event, { dbPath, removedEntries }) => {
 // IPC-Handler für das Laden von Models
 ipcMain.handle('load-models', async (event, { dbPath}) => {
   try {
-    const db = new sqlite3.Database(dbPath);
+    const db = idb.openDb(sqlite3, dbPath);
     
     return new Promise((resolve, reject) => {
       // Lade alle Models mit ihrer config (die den Pfad als JSON enthält)
@@ -988,7 +838,7 @@ ipcMain.handle('load-models', async (event, { dbPath}) => {
 // IPC-Handler für das Aktualisieren von Model-Pfaden
 ipcMain.handle('update-model-paths', async (event, { dbPath, oldPath, newPath }) => {
   try {
-    const db = new sqlite3.Database(dbPath);
+    const db = idb.openDb(sqlite3, dbPath);
     
     return new Promise((resolve, reject) => {
       // Lade alle Models mit config um zu prüfen welche betroffen sind
@@ -1030,7 +880,7 @@ ipcMain.handle('update-model-paths', async (event, { dbPath, oldPath, newPath })
         
         const updateModel = (modelData) => {
           db.run(
-            `UPDATE models SET config = ? WHERE rowid = ?`,
+            `UPDATE models SET config = ?, updated_at = ${idb.SQL_NOW} WHERE rowid = ?`,
             [modelData.newConfig, modelData.id],
             function(err) {
               if (err) {
@@ -1067,7 +917,7 @@ ipcMain.handle('update-model-paths', async (event, { dbPath, oldPath, newPath })
 // IPC-Handler für das Aktualisieren von Model-Types
 ipcMain.handle('update-model-types', async (event, { dbPath, modelIds, newType }) => {
   try {
-    const db = new sqlite3.Database(dbPath);
+    const db = idb.openDb(sqlite3, dbPath);
     
     return new Promise((resolve, reject) => {
       // Validiere die Eingaben
@@ -1131,7 +981,7 @@ ipcMain.handle('update-model-types', async (event, { dbPath, modelIds, newType }
           const updatedConfigJson = JSON.stringify(updatedConfig);
           
           db.run(
-            `UPDATE models SET config = ? WHERE rowid = ?`,
+            `UPDATE models SET config = ?, updated_at = ${idb.SQL_NOW} WHERE rowid = ?`,
             [updatedConfigJson, model.id],
             function(updateErr) {
               completedUpdates++;

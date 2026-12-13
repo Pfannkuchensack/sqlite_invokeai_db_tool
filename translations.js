@@ -32,6 +32,18 @@ const translationsjs = {
     noMissingThumbnails: 'Keine fehlenden Thumbnails gefunden.',
     resultItemFormat: 'Tabelle: {table}, ID: {rowId}, Bild: {imagePath}',
     missingEntryFormat: 'Datei: {fileName}',
+
+    // InvokeAI 7
+    dbInfoV7: 'InvokeAI-7-Datenbank: Bilder in Unterordnern und Besitzer werden berücksichtigt.',
+    dbInfoV6Users: 'InvokeAI-6-Datenbank mit Benutzerkonten.',
+    dbInfoOld: 'Ältere InvokeAI-Datenbank (ohne Unterordner und Benutzer).',
+    dbInUseWarning: 'InvokeAI hat die Datenbank anscheinend gerade offen. Bitte InvokeAI beenden, bevor Sie Einträge ändern.',
+    ownerLabel: 'Besitzer wiederhergestellter Bilder:',
+    ownerHint: 'Nicht-Admins sehen in InvokeAI nur ihre eigenen Bilder, Admins sehen alle.',
+    ownerAdminSuffix: '(Admin)',
+    ownerInactiveSuffix: '(deaktiviert)',
+    ownerSystemOption: 'system (nur für Admins sichtbar)',
+    misplacedInfo: '{count} Einträge zeigen auf einen anderen Unterordner als die Datei; sie werden nicht gelöscht.',
     confirmRestoreEntries: 'Möchten Sie wirklich {count} DB-Einträge wiederherstellen?',
     
     // Status-Meldungen
@@ -131,6 +143,18 @@ const translationsjs = {
     noMissingThumbnails: 'No missing thumbnails found.',
     resultItemFormat: 'Table: {table}, ID: {rowId}, Image: {imagePath}',
     missingEntryFormat: 'File: {fileName}',
+
+    // InvokeAI 7
+    dbInfoV7: 'InvokeAI 7 database: images in subfolders and image owners are taken into account.',
+    dbInfoV6Users: 'InvokeAI 6 database with user accounts.',
+    dbInfoOld: 'Older InvokeAI database (no subfolders, no users).',
+    dbInUseWarning: 'InvokeAI seems to have the database open. Please stop InvokeAI before changing entries.',
+    ownerLabel: 'Owner of restored images:',
+    ownerHint: 'In InvokeAI, non-admin users only see their own images; admins see all.',
+    ownerAdminSuffix: '(admin)',
+    ownerInactiveSuffix: '(disabled)',
+    ownerSystemOption: 'system (visible to admins only)',
+    misplacedInfo: '{count} entries point to a different subfolder than their file; they are not deleted.',
     confirmRestoreEntries: 'Do you really want to restore {count} DB entries?',
     
     // Status messages

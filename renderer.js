@@ -8,6 +8,7 @@ let syncResults = {
   missingThumbnails: []
 };
 let modelsData = [];
+let dbInfo = null; // Ergebnis von inspectDatabase
 let currentLanguage = 'en'; // Standardsprache ist Englisch
 
 // DOM-Elemente
@@ -30,6 +31,9 @@ const missingEntriesCount = document.getElementById('missing-entries-count');
 const missingThumbnailsCount = document.getElementById('missing-thumbnails-count');
 const statusBar = document.getElementById('status-bar');
 const languageSelect = document.getElementById('language-select');
+const dbInfoBox = document.getElementById('db-info');
+const ownerGroup = document.getElementById('owner-group');
+const ownerSelect = document.getElementById('owner-select');
 
 // Model-Management DOM-Elemente
 const loadModelsButton = document.getElementById('load-models-button');
@@ -77,6 +81,9 @@ window.translateUI = function(language) {
   if (window.translations[language] && window.translations[language].appTitle) {
     document.title = window.translations[language].appTitle;
   }
+
+  // Dynamische Texte der DB-Info neu setzen
+  if (typeof renderDbInfo === 'function') renderDbInfo();
 }
 
 // Event-Handler für Sprachauswahl
@@ -97,6 +104,7 @@ selectDbButton.addEventListener('click', async () => {
       dbPath = selectedPath;
       dbPathInput.value = selectedPath;
       updateSyncButtonState();
+      await inspectDatabase();
     }
   } catch (error) {
     setStatus(`${error.message}`, true);
@@ -143,7 +151,9 @@ syncButton.addEventListener('click', async () => {
     
     // Ergebnisse anzeigen
     displaySyncResults();
-    setStatus(window.translations[currentLanguage].syncCompleted);
+    const misplaced = (syncResults.misplacedEntries || []).length;
+    setStatus(window.translations[currentLanguage].syncCompleted +
+      (misplaced ? ' ' + window.translations[currentLanguage].misplacedInfo.replace('{count}', misplaced) : ''));
     
   } catch (error) {
     setStatus(`${error.message}`, true);
@@ -207,7 +217,9 @@ restoreDbEntriesButton.addEventListener('click', async () => {
       outputDir,
       imageColumn: 'image_name', // Fester Bildspaltenname
       tableNames: ['images'], // Fester Tabellenname
-      missingEntries: syncResults.missingEntries
+      missingEntries: syncResults.missingEntries,
+      // InvokeAI 7: Konto, dem die Bilder gehören sollen
+      ownerUserId: (dbInfo && dbInfo.schema.hasUserId && ownerSelect.value) || undefined
     });
     
     if (result.error) {
@@ -524,7 +536,7 @@ function displaySyncResults() {
       const element = document.createElement('div');
       element.className = 'result-item';
       let resultText = translations[currentLanguage].missingEntryFormat;
-      resultText = resultText.replace('{fileName}', item.fileName);
+      resultText = resultText.replace('{fileName}', displayName(item));
       element.textContent = resultText;
       missingEntriesList.appendChild(element);
     });
@@ -546,7 +558,7 @@ function displaySyncResults() {
       const element = document.createElement('div');
       element.className = 'result-item';
       let resultText = translations[currentLanguage].missingEntryFormat;
-      resultText = resultText.replace('{fileName}', item.fileName);
+      resultText = resultText.replace('{fileName}', displayName(item));
       element.textContent = resultText;
       missingThumbnailsList.appendChild(element);
     });
@@ -558,6 +570,66 @@ function displaySyncResults() {
     missingThumbnailsList.appendChild(element);
     restoreThumbnailsButton.disabled = true;
   }
+}
+
+// Dateiname mit Unterordner (InvokeAI 7 legt Bilder z.B. unter 2026/12/13/ ab)
+function displayName(item) {
+  return item.subfolder ? `${item.subfolder}/${item.fileName}` : item.fileName;
+}
+
+// Liest Version, Benutzer und Belegung der DB und zeigt sie an
+async function inspectDatabase() {
+  dbInfo = null;
+  dbInfoBox.hidden = true;
+  ownerGroup.hidden = true;
+  if (!dbPath) return;
+
+  const info = await window.electronAPI.inspectDatabase({ dbPath });
+  if (info.error) {
+    setStatus(info.error, true);
+    return;
+  }
+  dbInfo = info;
+  renderDbInfo();
+}
+
+function renderDbInfo() {
+  if (!dbInfo) return;
+  const t = window.translations[currentLanguage];
+  const { schema, users, inUse } = dbInfo;
+
+  let text = schema.isV7 ? t.dbInfoV7 : (schema.hasUsers ? t.dbInfoV6Users : t.dbInfoOld);
+  if (inUse) text = t.dbInUseWarning + ' ' + text;
+  dbInfoBox.textContent = text;
+  dbInfoBox.classList.toggle('warning', !!inUse);
+  dbInfoBox.hidden = false;
+
+  // Besitzerwahl nur, wenn die DB Besitzer kennt
+  if (!schema.hasUserId) {
+    ownerGroup.hidden = true;
+    return;
+  }
+  const previous = ownerSelect.value;
+  ownerSelect.innerHTML = '';
+  for (const u of users) {
+    const opt = document.createElement('option');
+    opt.value = u.userId;
+    opt.disabled = !u.isActive;
+    opt.textContent = [u.displayName ? `${u.displayName} <${u.email}>` : u.email,
+      u.isAdmin ? t.ownerAdminSuffix : '', u.isActive ? '' : t.ownerInactiveSuffix].filter(Boolean).join(' ');
+    ownerSelect.appendChild(opt);
+  }
+  const sys = document.createElement('option');
+  sys.value = 'system';
+  sys.textContent = t.ownerSystemOption;
+  ownerSelect.appendChild(sys);
+
+  // Vorauswahl: bisherige Wahl, sonst der erste aktive Admin (wie InvokeAI beim Einrichten)
+  const firstAdmin = users.find(u => u.isAdmin && u.isActive);
+  ownerSelect.value = [...ownerSelect.options].some(o => o.value === previous && !o.disabled)
+    ? previous
+    : (firstAdmin ? firstAdmin.userId : 'system');
+  ownerGroup.hidden = false;
 }
 
 // Hilfsfunktion zum Setzen des Status
